@@ -147,19 +147,18 @@ function comparisonList() {
   return [...comparison].filter(name=>name!==ui.station.value);
 }
 function stationNames() {return [ui.station.value,...comparisonList()];}
-function setDates(first,last) {
-  const included = new Set(stationNames());
-  const range = stations.filter(item=>included.has(item.id));
-  dateMin=range.map(item=>item.first).sort()[0];
-  dateMax=range.map(item=>item.last).sort().at(-1);
+function initializeDates(first,last) {
+  dateMin=stations.map(item=>item.first).sort()[0];
+  dateMax=stations.map(item=>item.last).sort().at(-1);
   if (first>=dateMin && last<=dateMax && first<=last) {
     ui.first.value=first;
     ui.last.value=last;
   } else {
-    ui.first.value=dateMin;
-    const day=new Date(dateMin+"T00:00:00Z");
+    const station=stations.find(item=>item.id===ui.station.value);
+    ui.first.value=station.first;
+    const day=new Date(station.first+"T00:00:00Z");
     day.setUTCDate(day.getUTCDate()+6);
-    ui.last.value=[day.toISOString().slice(0,10),dateMax].sort()[0];
+    ui.last.value=[day.toISOString().slice(0,10),station.last].sort()[0];
   }
   for(const key of ["first","last"]) {
     const calendar=ui[key+"Calendar"];
@@ -220,7 +219,6 @@ function populateComparison() {
   }
 }
 function prepareStations() {
-  setDates(ui.first.value,ui.last.value);
   populateComparison();
   markPending();
 }
@@ -255,7 +253,7 @@ function restoreView() {
   const saved=readPreference("fs212-web-view") || {};
   if (stations.some(station=>station.id===saved.station)) ui.station.value=saved.station;
   if (Array.isArray(saved.compare)) comparison=new Set(saved.compare.filter(name=>stations.some(station=>station.id===name)));
-  setDates(saved.first,saved.last);
+  initializeDates(saved.first,saved.last);
   ui.rowOrder.value=saved.order==="desc" ? "desc" : "asc";
   populateComparison();
   refreshFieldOrder();
