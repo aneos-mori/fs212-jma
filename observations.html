@@ -98,6 +98,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
   <div class="toolbar element-actions">
     <button id="selectAll">すべて選択</button>
     <button id="clearSelection">選択を解除</button>
+    <button id="defaultSelection" type="button">既定の選択</button>
     <label>要素の順序 <select id="fieldOrder"></select></label>
     <button id="fieldUp" type="button">上へ</button>
     <button id="fieldDown" type="button">下へ</button>
@@ -129,7 +130,11 @@ function readPreference(key) {
   catch {return null;}
 }
 const stored = readPreference("fs212-web-fields");
-let selected = new Set(Array.isArray(stored) ? stored : ["obs_distance_mm","hk_signal_dec","hk_st6_deviation"]);
+const DEFAULT_FIELDS = [
+  "obs_distance_mm","hk_signal_dec","hk_st6_deviation","hk_st8_missing",
+  "pow_heater_state","hk_st3_human_detected","hk_snow_power_off"
+];
+let selected = new Set(Array.isArray(stored) ? stored : DEFAULT_FIELDS);
 let stations = [], fields = [], screen = "rows", page = 0, zoom = null, revision = 0, pending;
 const paperDrawers = new WeakMap();
 const stationColors=["#2367a0","#cc6031","#108376","#974aa1","#936a1f","#b43a62","#537b34","#6d61b0","#166474","#ad483e","#51677a"];
@@ -773,9 +778,10 @@ function moveField(direction) {
   refreshFieldOrder(id);
   markPending();
 }
-function selectElements(checked) {
-  selected = new Set(checked ? [...selected,...fields.map(field=>field.id)] : []);
-  for (const input of ui.elements.querySelectorAll("input")) input.checked=checked;
+function selectElements(ids) {
+  const available=new Set(fields.map(field=>field.id));
+  selected=new Set(ids.filter(id=>available.has(id)));
+  for (const input of ui.elements.querySelectorAll("input")) input.checked=selected.has(input.value);
   refreshFieldOrder();
   markPending();
 }
@@ -789,7 +795,7 @@ async function open() {
     for(const station of stations) ui.station.append(new Option(station.id,station.id));
     for(const field of fields){
       const label=node("label"), input=node("input");
-      input.type="checkbox";input.checked=selected.has(field.id);
+      input.type="checkbox";input.value=field.id;input.checked=selected.has(field.id);
       label.append(input,field.label);ui.elements.append(label);
       input.onchange=()=>{
         if(input.checked) selected.add(field.id); else selected.delete(field.id);
@@ -797,8 +803,9 @@ async function open() {
         markPending();
       };
     }
-    byId("selectAll").onclick=()=>selectElements(true);
-    byId("clearSelection").onclick=()=>selectElements(false);
+    byId("selectAll").onclick=()=>selectElements([...selected,...fields.map(field=>field.id)]);
+    byId("clearSelection").onclick=()=>selectElements([]);
+    byId("defaultSelection").onclick=()=>selectElements(DEFAULT_FIELDS);
     ui.station.onchange=prepareStations;
     ui.rowOrder.onchange=markPending;
     ui.fieldOrder.onchange=()=>refreshFieldOrder();
