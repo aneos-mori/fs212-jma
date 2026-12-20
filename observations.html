@@ -41,7 +41,10 @@ summary{cursor:pointer;font-size:14px}.element-actions{padding-top:8px}#elements
 .station-heading h2{margin:0;font-size:16px}.station-heading small{color:#50687c;font-size:12px}.plot,.tablewrap,.explanation{border:1px solid #d1dee7;background:#fff;border-radius:6px}
 .plot{padding:6px 10px}.chart-title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:13px;padding:2px 5px}
 canvas{width:100%;height:142px;display:block}
-.status-readout{font-size:12px;color:#29435a;overflow-wrap:anywhere;margin:3px 5px}.binary canvas{height:75px}.hist canvas{height:220px}
+.plot{position:relative}
+.time-cursor-line,.time-cursor-values{position:absolute;pointer-events:none;z-index:2}
+.time-cursor-line{border-left:1px dashed #29435a}
+.time-cursor-values{max-width:min(470px,48%);background:#fff;color:#152d42;border:1px solid #9db0bf;border-radius:4px;padding:4px 6px;font-size:12px;overflow-wrap:anywhere;box-shadow:0 1px 4px #15334925}.binary canvas{height:75px}.hist canvas{height:220px}
 .chart-title small{color:#50687c}.tablewrap{overflow:auto;max-height:65vh}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:13px}
 td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{background:#e6edf3;position:sticky;top:0}tr:nth-child(even){background:#f4f8fa}
 .explanation{margin:0;padding:10px 13px;font-size:13px}.toolbar[hidden],details[hidden]{display:none}
@@ -61,7 +64,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
   #printContent .explanation{margin-bottom:8px}
   #printContent .plot{break-inside:avoid;page-break-inside:avoid;margin:0 0 6px;padding:5px 8px}
   #printContent .plot img{display:block;width:100%;height:auto}
-  #printContent .scale-settings,#printContent .status-readout{display:none}
+  #printContent .scale-settings,#printContent .time-cursor-line,#printContent .time-cursor-values{display:none}
   #printContent .distribution-station{display:block;break-inside:avoid;page-break-inside:avoid;margin-bottom:12px}
   #printContent .station-heading{margin-bottom:5px;break-after:avoid}
 }
@@ -272,6 +275,9 @@ async function render() {
   const id=++revision;
   pending?.abort();
   pending=new AbortController();
+  clearCursor();
+  hoverPlots.length=0;
+  cursorCache.clear();
   ui.content.replaceChildren();
   ui.zoom.hidden=screen!=="series";
   ui.resetZoom.disabled=!zoom;
@@ -471,15 +477,95 @@ function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={
     draw();
   };
 }
-function nearestPoint(points,time) {
-  let left=0,right=points.length;
-  while (left<right) {
-    const mid=(left+right)>>1;
-    if (points[mid][0]<time) left=mid+1;
-    else right=mid;
+const hoverPlots=[];
+const cursorCache=new Map();
+let hoverTime=null,hoverTimer,hoverFetch;
+
+function clearCursor() {
+  clearTimeout(hoverTimer);
+  hoverFetch?.abort();
+  hoverTime=null;
+  for (const view of hoverPlots) {
+    view.line.hidden=true;
+    view.readout.hidden=true;
   }
-  const previous=points[left-1],next=points[left];
-  return !previous || (next && time-previous[0]>next[0]-time) ? next : previous;
+}
+function placeCursor(view,time,text) {
+  const {canvas,card,line,readout,a,b}=view;
+  const box=view.box();
+  if(!box) return;
+  const own=card.getBoundingClientRect(),chart=canvas.getBoundingClientRect();
+  const fraction=(time-a)/(b-a);
+  const x=chart.left-own.left+box.left+(box.right-box.left)*fraction;
+  const y=chart.top-own.top+box.top;
+  line.style.left=x+"px";
+  line.style.top=y+"px";
+  line.style.height=(box.bottom-box.top)+"px";
+  line.hidden=false;
+  readout.style.top=(y+4)+"px";
+  readout.style.left=fraction>.5 ? "" : (x+8)+"px";
+  readout.style.right=fraction>.5 ? (own.width-x+8)+"px" : "";
+  readout.textContent=text;
+  readout.hidden=false;
+}
+function showCursor(time,rows) {
+  const when=iso(time).replace("T"," ").slice(0,19)+" JST";
+  for (const view of hoverPlots) {
+    const index=applied.fields.indexOf(view.field);
+    const text=rows.map(row=>{
+      const raw=row.values?.[index];
+      const value=typeof raw==="string" && (!raw.trim() || /^\/+$/u.test(raw.trim())) ? null : raw;
+      return (rows.length>1 ? row.station+" " : "")+(value ?? "欠測");
+    });
+    placeCursor(view,time,when+"  "+text.join(" ／ "));
+  }
+}
+function trackTimeCursor(view,event) {
+  if (event.buttons) return;
+  const rect=view.canvas.getBoundingClientRect(),box=view.box();
+  if (!box) return;
+  const x=event.clientX-rect.left,y=event.clientY-rect.top;
+  if(x<box.left||x>box.right||y<box.top||y>rect.height){clearCursor();return;}
+  const first=Math.ceil(view.a/10000)*10000,last=Math.floor((view.b-1)/10000)*10000;
+  if(first>last){clearCursor();return;}
+  const time=Math.max(first,Math.min(last,Math.round((view.a+(x-box.left)/(box.right-box.left)*(view.b-view.a))/10000)*10000));
+  if (time===hoverTime) return;
+  clearTimeout(hoverTimer);
+  hoverFetch?.abort();
+  hoverTime=time;
+  const known=cursorCache.get(time);
+  if(known){showCursor(time,known);return;}
+  for(const plot of hoverPlots) placeCursor(plot,time,"測定値を確認中…");
+  const viewRevision=revision;
+  hoverTimer=setTimeout(async()=>{
+    const control=new AbortController();
+    hoverFetch=control;
+    try {
+      const rows=await request("cursor",{station:applied.station,start:iso(time),end:iso(time+1000),
+        fields:applied.fields.join(","),compare:applied.compare.join(",")},control.signal);
+      if(hoverTime!==time || viewRevision!==revision || control.signal.aborted) return;
+      if(cursorCache.size>=128) cursorCache.delete(cursorCache.keys().next().value);
+      cursorCache.set(time,rows);
+      showCursor(time,rows);
+    } catch(error) {
+      if(!control.signal.aborted && hoverTime===time && viewRevision===revision) {
+        for(const plot of hoverPlots) placeCursor(plot,time,"測定値を取得できませんでした。");
+      }
+    }
+  },120);
+}
+function addTimeCursor(canvas,field,box,a,b) {
+  const card=canvas.parentNode;
+  const line=node("span"),readout=node("div");
+  line.className="time-cursor-line";
+  readout.className="time-cursor-values";
+  line.hidden=readout.hidden=true;
+  card.append(line,readout);
+  const view={canvas,card,line,readout,field,box,a,b};
+  hoverPlots.push(view);
+  canvas.addEventListener("pointermove",event=>trackTimeCursor(view,event));
+  canvas.addEventListener("pointerleave",clearCursor);
+  canvas.addEventListener("pointerdown",clearCursor);
 }
 function drawSeries(series,field,a,b,labelMargin) {
   const start=a/1000,end=b/1000;
@@ -504,18 +590,11 @@ function drawSeries(series,field,a,b,labelMargin) {
   for(const line of lines) for(const [,points] of line.groups) for(const [,value] of points){
     low=Math.min(low,value);high=Math.max(high,value);
   }
-  if (!total) {canvas.replaceWith(node("p","指定期間に表示できる観測値がありません。"));return;}
+  if (!total) {low=0;high=1;}
   const wholeValues=Number.isInteger(low) && Number.isInteger(high);
   if(field.binary && low>=0 && high<=1){low=0;high=1;}
   if(categories.length){low-=.35;high+=.35;}
   else if(low===high){low-=.5;high+=.5;}
-  const readout=categories.length ? node("p") : null;
-  if (readout) {
-    readout.className="status-readout";
-    readout.hidden=true;
-    canvas.after(readout);
-  }
-  const plotted=readout ? lines.map(line=>({...line,points:line.groups.flatMap(([,points])=>points)})) : [];
   let box, anchor=null, cursor=null;
   const draw=(target=canvas,paperHeight)=>{
     const {ctx,w,h}=sized(target,paperHeight);
@@ -558,18 +637,8 @@ function drawSeries(series,field,a,b,labelMargin) {
     if(e.button!==0) return;
     anchor=cursor=px(e);canvas.setPointerCapture(e.pointerId);draw();
   };
-  canvas.onpointermove=e=>{
-    if(anchor!==null){cursor=px(e);draw();return;}
-    if (!readout) return;
-    const time=start+(px(e)-box.left)/(box.right-box.left)*(end-start);
-    const entries=plotted.flatMap(line=>{
-      const point=nearestPoint(line.points,time);
-      return point ? [line.station+" "+iso(point[0]*1000).replace("T"," ").slice(0,19)+"  "+categories[point[1]]] : [];
-    });
-    readout.textContent=entries.join(" ／ ");
-    readout.hidden=!entries.length;
-  };
-  canvas.onpointerleave=()=>{if(readout) readout.hidden=true;};
+  canvas.onpointermove=e=>{if(anchor!==null){cursor=px(e);draw();}};
+  addTimeCursor(canvas,field.id,()=>box,a,b);
   canvas.onpointercancel=()=>{anchor=cursor=null;draw();};
   canvas.onpointerup=e=>{
     if(anchor===null) return;

@@ -94,6 +94,18 @@ export class ObservationFiles {
     }
     signal?.throwIfAborted();
 
+    if (route==="cursor") {
+      const values=[];
+      for (const name of names) {
+        signal?.throwIfAborted();
+        const table=tables.get(name);
+        const result=table ? await con.query("SELECT "+ids.map(sqlName).join(",")+" FROM ("+table+") WHERE observed_at_jst="+sqlText(params.start)+"::TIMESTAMP LIMIT 1") : null;
+        const row=result?.get(0);
+        values.push({station:name,values:row ? ids.map(id=>typeof row[id]==="bigint" ? Number(row[id]) : row[id]) : null});
+      }
+      return values;
+    }
+
     if (route==="rows") {
       const size=100;
       if(!tables.size || !ids.length) return {count:0,pageSize:size,rows:[]};
