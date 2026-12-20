@@ -427,6 +427,7 @@ function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={
     candidates.push(...presets);
     steps.push(...presets);
   }
+  const selectors={};
   for(const [key,label] of [["min","下限"],["max","上限"],["step","目盛"]]) {
     const wrapper=node("label",label+" "),select=node("select");
     select.setAttribute("aria-label",field.label+" "+label);
@@ -442,6 +443,7 @@ function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={
       select.append(new Option(title,String(value)));
     }
     select.value=settings[key] ?? "";
+    selectors[key]=select;
     select.onchange=()=>{
       const changed={...settings,[key]:select.value==="" ? null : Number(select.value)};
       const min=changed.min ?? defaults.min, max=changed.max ?? defaults.max;
@@ -460,6 +462,14 @@ function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={
     wrapper.append(select);controls.append(wrapper);
   }
   caption.append(controls);
+  return max=>{
+    settings.max=max;
+    if ((settings.min ?? low)>=max) settings.min=null;
+    if (settings.step && (max-(settings.min ?? low))/settings.step>50) settings.step=null;
+    for (const [key,select] of Object.entries(selectors)) select.value=settings[key] ?? "";
+    axisScales[field.id]=settings;
+    draw();
+  };
 }
 function nearestPoint(points,time) {
   let left=0,right=points.length;
@@ -575,6 +585,16 @@ function drawSeries(series,field,a,b,labelMargin) {
 function drawDistribution(data) {
   const txt=node("p","期間内の最初の有効な距離を基準とし、以後は基準値との差が±30 mm以内なら正常として基準を更新します。異常区間内にST3（人体検知）が1回でもある場合、その区間を受光分布の集計から除外します。");
   txt.className="explanation";ui.content.append(txt);
+  const toolbar=node("div"), align=node("button","上限を50,000件にそろえる");
+  const setUpperLimits=[];
+  toolbar.className="toolbar";
+  align.type="button";
+  align.onclick=()=>{
+    for (const setUpper of setUpperLimits) setUpper(DISTRIBUTION_DEFAULT_MAX);
+    localStorage.setItem("fs212-web-scales",JSON.stringify(axisScales));
+  };
+  toolbar.append(align);
+  ui.content.append(toolbar);
   const distributions=Array.isArray(data) ? data : [data];
   let cap=1;
   for(const dist of distributions) cap=Math.max(cap,...dist.normal,...dist.abnormal);
@@ -608,7 +628,7 @@ function drawDistribution(data) {
         ctx.restore();
       };
       redraw(canvas,draw,220);
-      scaleControls(canvas,field,0,high,draw,{counts:true});
+      setUpperLimits.push(scaleControls(canvas,field,0,high,draw,{counts:true}));
     }
   }
 }
