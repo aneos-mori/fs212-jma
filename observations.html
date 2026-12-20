@@ -79,6 +79,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
   <div><label for="last">終了日</label>
     <span class="date-entry"><input id="last" type="text" inputmode="numeric" placeholder="YYYY-MM-DD"><span class="picker"><span aria-hidden="true">▦</span><input id="lastCalendar" type="date" aria-label="終了日のカレンダー"></span></span>
   </div>
+  <button id="allDates" type="button" disabled>全期間</button>
   <button id="updateView" type="button" disabled>更新</button>
   <button id="rows" aria-pressed="true">観測一覧</button>
   <label id="rowOrderLabel">時刻順
@@ -119,7 +120,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
 const byId = id => document.getElementById(id);
 const ui = Object.fromEntries(["station","first","last","rows","series","distribution","elements",
   "choices","zoom","zoomLabel","resetZoom","status","content","stationCount","printGraphs","printContent","comparison","comparisonSummary","comparisonStations",
-  "firstCalendar","lastCalendar","updateView","appliedLabel","filterNotice","rowOrderLabel","rowOrder",
+  "firstCalendar","lastCalendar","allDates","updateView","appliedLabel","filterNotice","rowOrderLabel","rowOrder",
   "fieldOrder","fieldUp","fieldDown","applyStations","applyElements"].map(id => [id,byId(id)]));
 const number = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:2});
 const axisNumber = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:8});
@@ -142,6 +143,7 @@ const axisScales = readPreference("fs212-web-scales") || {};
 const DISTRIBUTION_DEFAULT_MAX=50000;
 let comparison = new Set();
 let dateMin,dateMax,applied;
+let resetZoomOnUpdate=false;
 
 function node(tag,text) {
   const item = document.createElement(tag);
@@ -163,11 +165,8 @@ function initializeDates(first,last) {
     ui.first.value=first;
     ui.last.value=last;
   } else {
-    const station=stations.find(item=>item.id===ui.station.value);
-    ui.first.value=station.first;
-    const day=new Date(station.first+"T00:00:00Z");
-    day.setUTCDate(day.getUTCDate()+6);
-    ui.last.value=[day.toISOString().slice(0,10),station.last].sort()[0];
+    ui.first.value=dateMin;
+    ui.last.value=dateMax;
   }
   for(const key of ["first","last"]) {
     const calendar=ui[key+"Calendar"];
@@ -197,7 +196,7 @@ function selectionSnapshot() {
 }
 function markPending() {
   if (!applied) return;
-  const dirty=JSON.stringify(selectionSnapshot())!==JSON.stringify(applied);
+  const dirty=resetZoomOnUpdate || JSON.stringify(selectionSnapshot())!==JSON.stringify(applied);
   ui.applyStations.disabled=ui.applyElements.disabled=!dirty;
   ui.filterNotice.textContent=dirty ? "未反映の変更があります。" : "";
 }
@@ -240,7 +239,8 @@ function updateSelection() {
     ui.filterNotice.textContent=error.message;
     return;
   }
-  if (next.first!==applied.first || next.last!==applied.last) zoom=null;
+  if (resetZoomOnUpdate || next.first!==applied.first || next.last!==applied.last) zoom=null;
+  resetZoomOnUpdate=false;
   if (JSON.stringify(next)!==JSON.stringify(applied)) page=0;
   applied=next;
   localStorage.setItem("fs212-web-fields",JSON.stringify(applied.fields));
@@ -269,7 +269,7 @@ function restoreView() {
   if (["rows","series","distribution"].includes(saved.screen)) setScreen(saved.screen);
   if (Number.isInteger(saved.page) && saved.page>=0 && saved.page<=200000) page=saved.page;
   applied=selectionSnapshot();
-  ui.updateView.disabled=false;
+  ui.allDates.disabled=ui.updateView.disabled=false;
   const [start,end]=dateBounds(applied);
   if (Array.isArray(saved.zoom) && saved.zoom.length===2 && saved.zoom.every(Number.isFinite) &&
       saved.zoom[0]>=start && saved.zoom[1]<=end && saved.zoom[0]<saved.zoom[1]) zoom=saved.zoom;
@@ -811,6 +811,12 @@ async function open() {
     ui.fieldOrder.onchange=()=>refreshFieldOrder();
     ui.fieldUp.onclick=()=>moveField(-1);
     ui.fieldDown.onclick=()=>moveField(1);
+    ui.allDates.onclick=()=>{
+      ui.first.value=dateMin;
+      ui.last.value=dateMax;
+      resetZoomOnUpdate=Boolean(zoom);
+      commitDates();
+    };
     ui.updateView.onclick=ui.applyStations.onclick=ui.applyElements.onclick=updateSelection;
     for(const key of ["first","last"]){
       ui[key].onchange=commitDates;
