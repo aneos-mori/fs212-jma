@@ -131,6 +131,7 @@ let stations = [], fields = [], screen = "rows", page = 0, zoom = null, revision
 const paperDrawers = new WeakMap();
 const stationColors=["#2367a0","#cc6031","#108376","#974aa1","#936a1f","#b43a62","#537b34","#6d61b0","#166474","#ad483e","#51677a"];
 const axisScales = readPreference("fs212-web-scales") || {};
+const DISTRIBUTION_DEFAULT_MAX=50000;
 let comparison = new Set();
 let dateMin,dateMax,applied;
 
@@ -405,7 +406,8 @@ function storedScale(field,categories=[]) {
 }
 function valueScale(field,low,high,categories) {
   const settings=field.binary ? {} : storedScale(field,categories);
-  const lower=settings.min ?? low, upper=settings.max ?? high;
+  const lower=settings.min ?? low;
+  const upper=settings.max===undefined ? (field.defaultMax ?? high) : (settings.max ?? high);
   return lower<upper ? [lower,upper,settings.step] : [low,high,settings.step];
 }
 function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={}) {
@@ -414,6 +416,7 @@ function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={
   controls.className="scale-settings";
   const defaults={min:low,max:high,step:null};
   const settings={...storedScale(field,categories)};
+  if (settings.max===undefined && field.defaultMax!==undefined) settings.max=field.defaultMax;
   const unit=niceStep((high-low)/12);
   const center=Math.floor(low/unit);
   const candidates=[0,low,high,...Array.from({length:23},(_,i)=>(center+i-5)*unit)];
@@ -587,7 +590,7 @@ function drawDistribution(data) {
     group.append(heading);
     ui.content.append(group);
     for(const [id,title,color,values] of [["hist_normal","正常群","#14699c",dist.normal],["hist_abnormal","異常群","#c65b22",dist.abnormal]]){
-      const field={id:id+"_"+station,label:station+" "+title,defaultScale:id};
+      const field={id:id+"_"+station,label:station+" "+title,defaultScale:id,defaultMax:DISTRIBUTION_DEFAULT_MAX};
       const canvas=plot(title,number.format(values.reduce((a,b)=>a+b,0))+"件",false,true,group);
       canvas.setAttribute("aria-label",field.label);
       const draw=(target=canvas,paperHeight)=>{
