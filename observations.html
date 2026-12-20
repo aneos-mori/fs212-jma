@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FS212 観測DB</title>
+<script src="./vendor/supabase.js"></script>
+<script src="./config.js"></script>
+<style>
+:root{background:#eff4f7;color:#152d42;font-family:"Yu Gothic UI",Meiryo,sans-serif}
+*{box-sizing:border-box}body{margin:0}header,main{padding:12px clamp(12px,3vw,42px)}
+header{background:#153349;color:#fff;display:flex;align-items:center;gap:16px}h1{font-size:21px;margin:0}
+#stationCount{font-size:13px;color:#d7e6ef}
+.controls,.toolbar{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
+.controls{background:#fff;padding:10px 12px;border:1px solid #d1dee7;border-radius:7px}
+label{font-size:13px}button,input,select{font:inherit;border:1px solid #9db0bf;background:#fff;border-radius:4px;padding:5px 8px;color:inherit}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button[aria-pressed="true"]{background:#176185;color:white}
+#updateView{font-weight:600;background:#176185;color:#fff}
+#appliedLabel,#filterNotice{font-size:13px}
+#filterNotice{color:#754707}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #297eaf;outline-offset:2px}
+ .date-entry{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.date-entry input[type=text]{width:112px}
+.picker{display:inline-grid;position:relative;place-items:center;border:1px solid #9db0bf;border-radius:4px;width:27px;height:29px}
+.picker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0}
+.picker input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
+.picker:focus-within{outline:2px solid #297eaf}
+details{margin:8px 0;background:#fff;border:1px solid #d1dee7;border-radius:7px;padding:8px 12px}
+summary{cursor:pointer;font-size:14px}.element-actions{padding-top:8px}#elements{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:4px 10px;padding-top:8px}
+#elements label{display:flex;align-items:center;gap:5px}#elements input,#comparisonStations input{accent-color:#19678d}
+#comparisonStations{display:flex;flex-wrap:wrap;gap:5px 13px;padding-top:8px}
+.legend,.scale-settings{display:flex;flex-wrap:wrap;gap:3px 9px;align-items:center;font-size:12px}
+.legend{padding:3px 6px;color:#40576a}.legend span{white-space:nowrap}
+.legend i{display:inline-block;width:10px;height:7px;margin-right:4px;border-radius:2px}
+.scale-settings{justify-content:flex-end}.scale-settings select{padding:1px 3px;font-size:12px}
+.chart-title strong{flex-shrink:0}
+#status,#zoomLabel{font-size:13px}#status{min-height:20px;margin:8px 0}
+#content{display:grid;gap:6px}
+.distribution-station{display:grid;gap:6px;margin:3px 0 8px}
+.station-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.station-heading h2{margin:0;font-size:16px}.station-heading small{color:#50687c;font-size:12px}.plot,.tablewrap,.explanation{border:1px solid #d1dee7;background:#fff;border-radius:6px}
+.plot{padding:6px 10px}.chart-title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:13px;padding:2px 5px}
+canvas{width:100%;height:142px;display:block}
+.status-readout{font-size:12px;color:#29435a;overflow-wrap:anywhere;margin:3px 5px}.binary canvas{height:75px}.hist canvas{height:220px}
+.chart-title small{color:#50687c}.tablewrap{overflow:auto;max-height:65vh}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:13px}
+td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{background:#e6edf3;position:sticky;top:0}tr:nth-child(even){background:#f4f8fa}
+.explanation{margin:0;padding:10px 13px;font-size:13px}.toolbar[hidden],details[hidden]{display:none}
+#printContent{display:none}
+@page{
+  size:A4 portrait;
+  margin:12mm;
+  @bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#50687c}
+}
+@media print{
+  :root{background:#fff}
+  body.printing{background:#fff;color:#152d42;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body.printing>header,body.printing>main{display:none}
+  body.printing #printContent{display:block}
+  #printContent h1{margin:0 0 4px;font-size:20px}
+  #printContent .print-summary{margin:0 0 12px;font-size:12px}
+  #printContent .explanation{margin-bottom:8px}
+  #printContent .plot{break-inside:avoid;page-break-inside:avoid;margin:0 0 6px;padding:5px 8px}
+  #printContent .plot img{display:block;width:100%;height:auto}
+  #printContent .scale-settings,#printContent .status-readout{display:none}
+  #printContent .distribution-station{display:block;break-inside:avoid;page-break-inside:avoid;margin-bottom:12px}
+  #printContent .station-heading{margin-bottom:5px;break-after:avoid}
+}
+</style>
+<header><h1>FS212 観測DB</h1><span id="stationCount"></span></header>
+<main>
+<div class="controls">
+  <label>観測局 <select id="station"></select></label>
+  <div><label for="first">開始日</label>
+    <span class="date-entry"><input id="first" type="text" inputmode="numeric" placeholder="YYYY-MM-DD"><span class="picker"><span aria-hidden="true">▦</span><input id="firstCalendar" type="date" aria-label="開始日のカレンダー"></span></span>
+  </div>
+  <div><label for="last">終了日</label>
+    <span class="date-entry"><input id="last" type="text" inputmode="numeric" placeholder="YYYY-MM-DD"><span class="picker"><span aria-hidden="true">▦</span><input id="lastCalendar" type="date" aria-label="終了日のカレンダー"></span></span>
+  </div>
+  <button id="updateView" type="button" disabled>更新</button>
+  <button id="rows" aria-pressed="true">観測一覧</button>
+  <label id="rowOrderLabel">時刻順
+    <select id="rowOrder"><option value="asc">古い順</option><option value="desc">新しい順</option></select>
+  </label>
+  <button id="series" aria-pressed="false">時系列グラフ</button>
+  <button id="distribution" aria-pressed="false">受光分布</button>
+  <button id="printGraphs" type="button" hidden disabled>PDF出力</button>
+</div>
+<details id="comparison" hidden>
+  <summary id="comparisonSummary">比較する観測局</summary>
+  <div id="comparisonStations"></div>
+</details>
+<details id="choices">
+  <summary>測定要素を選択</summary>
+  <div class="toolbar element-actions">
+    <button id="selectAll">すべて選択</button>
+    <button id="clearSelection">選択を解除</button>
+    <label>要素の順序 <select id="fieldOrder"></select></label>
+    <button id="fieldUp" type="button">上へ</button>
+    <button id="fieldDown" type="button">下へ</button>
+  </div>
+  <div id="elements"></div>
+</details>
+<div class="toolbar" id="zoom" hidden><button id="resetZoom">指定した期間に戻す</button><span id="zoomLabel"></span></div>
+<div class="toolbar">
+  <span id="appliedLabel"></span><span role="status" id="filterNotice"></span>
+</div>
+<div role="status" id="status">観測データに接続しています…</div>
+<section id="content"></section>
+</main>
+<section id="printContent" aria-hidden="true"></section>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const ui = Object.fromEntries(["station","first","last","rows","series","distribution","elements",
+  "choices","zoom","zoomLabel","resetZoom","status","content","stationCount","printGraphs","printContent","comparison","comparisonSummary","comparisonStations",
+  "firstCalendar","lastCalendar","updateView","appliedLabel","filterNotice","rowOrderLabel","rowOrder",
+  "fieldOrder","fieldUp","fieldDown"].map(id => [id,byId(id)]));
+const number = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:2});
+const axisNumber = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:8});
+const stamp = new Intl.DateTimeFormat("ja-JP",{timeZone:"UTC",month:"numeric",day:"numeric",
+  hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+function readPreference(key) {
+  try {return JSON.parse(localStorage.getItem(key));}
+  catch {return null;}
+}
+const stored = readPreference("fs212-web-fields");
+let selected = new Set(Array.isArray(stored) ? stored : ["obs_distance_mm","hk_signal_dec","hk_st6_deviation"]);
+let stations = [], fields = [], screen = "rows", page = 0, zoom = null, revision = 0, pending;
+const paperDrawers = new WeakMap();
+const stationColors=["#2367a0","#cc6031","#108376","#974aa1","#936a1f","#b43a62","#537b34","#6d61b0","#166474","#ad483e","#51677a"];
+const axisScales = readPreference("fs212-web-scales") || {};
+let comparison = new Set();
+let dateMin,dateMax,applied;
+
+function node(tag,text) {
+  const item = document.createElement(tag);
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+async function request(route,params={},signal) {
+  const {cloudRequest}=await import("./observations-data.js");
+  return cloudRequest(route,params,signal);
+}
+function comparisonList() {
+  return [...comparison].filter(name=>name!==ui.station.value);
+}
+function stationNames() {return [ui.station.value,...comparisonList()];}
+function setDates(first,last) {
+  const included = new Set(stationNames());
+  const range = stations.filter(item=>included.has(item.id));
+  dateMin=range.map(item=>item.first).sort()[0];
+  dateMax=range.map(item=>item.last).sort().at(-1);
+  if (first>=dateMin && last<=dateMax && first<=last) {
+    ui.first.value=first;
+    ui.last.value=last;
+  } else {
+    ui.first.value=dateMin;
+    const day=new Date(dateMin+"T00:00:00Z");
+    day.setUTCDate(day.getUTCDate()+6);
+    ui.last.value=[day.toISOString().slice(0,10),dateMax].sort()[0];
+  }
+  for(const key of ["first","last"]) {
+    const calendar=ui[key+"Calendar"];
+    calendar.min=dateMin;
+    calendar.max=dateMax;
+    calendar.value=ui[key].value;
+  }
+}
+function normalizedDate(text) {
+  const value=text.trim().replaceAll("/","-");
+  const parts=value.match(/^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})$/) ||
+    value.match(/^([0-9]{4})([0-9]{2})([0-9]{2})$/);
+  if (!parts) return "";
+  const iso=[parts[1],parts[2].padStart(2,"0"),parts[3].padStart(2,"0")].join("-");
+  const time=Date.parse(iso+"T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0,10)===iso ? iso : "";
+}
+function selectionSnapshot() {
+  return {
+    station:ui.station.value,
+    first:normalizedDate(ui.first.value),
+    last:normalizedDate(ui.last.value),
+    compare:comparisonList(),
+    fields:[...selected].filter(id=>fields.some(field=>field.id===id)),
+    order:ui.rowOrder.value
+  };
+}
+function markPending() {
+  if (!applied) return;
+  const dirty=JSON.stringify(selectionSnapshot())!==JSON.stringify(applied);
+  ui.filterNotice.textContent=dirty ? "変更を反映するには「更新」を押してください。" : "";
+}
+function commitDates() {
+  try {
+    dateBounds(selectionSnapshot(),true);
+    for(const key of ["first","last"]){
+      const value=normalizedDate(ui[key].value);
+      ui[key].value=ui[key+"Calendar"].value=value;
+    }
+    markPending();
+  } catch(error) {
+    ui.filterNotice.textContent=error.message;
+  }
+}
+function populateComparison() {
+  ui.comparisonStations.replaceChildren();
+  ui.comparisonSummary.textContent="比較する観測局"+(comparisonList().length ? "（"+stationNames().length+"局）" : "");
+  for(const station of stations){
+    if (station.id===ui.station.value) continue;
+    const label=node("label"), input=node("input");
+    input.type="checkbox";input.checked=comparison.has(station.id);input.value=station.id;
+    label.append(input,station.id);ui.comparisonStations.append(label);
+    input.onchange=()=>{
+      if(input.checked) comparison.add(station.id); else comparison.delete(station.id);
+      prepareStations();
+    };
+  }
+}
+function prepareStations() {
+  setDates(ui.first.value,ui.last.value);
+  populateComparison();
+  markPending();
+}
+function updateSelection() {
+  const next=selectionSnapshot();
+  try {
+    dateBounds(next,true);
+    if (!next.fields.length && screen!=="distribution") throw new Error("測定要素を選択してください。");
+  } catch (error) {
+    ui.filterNotice.textContent=error.message;
+    return;
+  }
+  if (next.first!==applied.first || next.last!==applied.last) zoom=null;
+  if (JSON.stringify(next)!==JSON.stringify(applied)) page=0;
+  applied=next;
+  localStorage.setItem("fs212-web-fields",JSON.stringify(applied.fields));
+  commitDates();
+  render();
+}
+function dateBounds({first,last},validate=false) {
+  if (!first || !last) throw new Error("日付を YYYY-MM-DD で指定してください。");
+  if(first>last || (validate && (first<dateMin || last>dateMax))) {
+    throw new Error("開始日・終了日を確認してください。指定できる範囲は "+dateMin+" ～ "+dateMax+" です。");
+  }
+  return [Date.parse(first+"T00:00:00Z"),Date.parse(last+"T00:00:00Z")+86400000];
+}
+function setScreen(mode) {
+  screen=mode;
+  for(const other of ["rows","series","distribution"]) ui[other].setAttribute("aria-pressed",String(other===mode));
+}
+function restoreView() {
+  const saved=readPreference("fs212-web-view") || {};
+  if (stations.some(station=>station.id===saved.station)) ui.station.value=saved.station;
+  if (Array.isArray(saved.compare)) comparison=new Set(saved.compare.filter(name=>stations.some(station=>station.id===name)));
+  setDates(saved.first,saved.last);
+  ui.rowOrder.value=saved.order==="desc" ? "desc" : "asc";
+  populateComparison();
+  refreshFieldOrder();
+  if (["rows","series","distribution"].includes(saved.screen)) setScreen(saved.screen);
+  if (Number.isInteger(saved.page) && saved.page>=0 && saved.page<=200000) page=saved.page;
+  applied=selectionSnapshot();
+  ui.updateView.disabled=false;
+  const [start,end]=dateBounds(applied);
+  if (Array.isArray(saved.zoom) && saved.zoom.length===2 && saved.zoom.every(Number.isFinite) &&
+      saved.zoom[0]>=start && saved.zoom[1]<=end && saved.zoom[0]<saved.zoom[1]) zoom=saved.zoom;
+  render();
+}
+function iso(t) {return new Date(t).toISOString().slice(0,23);}
+async function render() {
+  const id=++revision;
+  pending?.abort();
+  pending=new AbortController();
+  ui.content.replaceChildren();
+  ui.zoom.hidden=screen!=="series";
+  ui.resetZoom.disabled=!zoom;
+  ui.choices.hidden=screen==="distribution";
+  ui.rowOrderLabel.hidden=screen!=="rows";
+  ui.comparison.hidden=screen==="rows";
+  ui.printGraphs.hidden=screen==="rows";
+  ui.printGraphs.disabled=true;
+  ui.status.textContent="読み込み中…";
+  try {
+    const bounds=dateBounds(applied);
+    const [a,b]=screen==="series" && zoom ? zoom : bounds;
+    const names=screen==="rows" ? applied.station : [applied.station,...applied.compare].join("・");
+    ui.appliedLabel.textContent="表示中 "+names+"｜"+applied.first+" ～ "+applied.last;
+    localStorage.setItem("fs212-web-view",JSON.stringify({...applied,screen,page,zoom}));
+    const displayed=applied.fields.map(id=>fields.find(field=>field.id===id));
+    if (!displayed.length && screen!=="distribution") throw new Error("測定要素を選択してください。");
+    if (screen==="series") ui.zoomLabel.textContent=stamp.format(a)+" ～ "+stamp.format(b);
+    const data=await request(screen,{station:applied.station,start:iso(a),end:iso(b),
+      fields:applied.fields.join(","),compare:applied.compare.join(","),order:applied.order,page},pending.signal);
+    if (id!==revision) return;
+    ui.status.textContent="";
+    if (screen==="rows") drawTable(data,displayed);
+    if (screen==="series") {
+      let labelMargin=70;
+      for (const series of data) for (const category of series.categories)
+        labelMargin=Math.max(labelMargin,18+Array.from(category).length*11);
+      data.forEach((s,i)=>drawSeries(s,displayed[i],a,b,Math.min(290,labelMargin)));
+    }
+    if (screen==="distribution") drawDistribution(data);
+    ui.printGraphs.disabled=!ui.content.querySelector(".plot");
+  } catch (e) {
+    if (id===revision && e.name!=="AbortError") ui.status.textContent=e.message;
+  }
+}
+function drawTable(data,shown) {
+  const wrap=node("div"), table=node("table"), head=node("thead"), tr=node("tr");
+  wrap.className="tablewrap";
+  for(const name of ["日時 (JST)",...shown.map(f=>f.label)]) tr.append(node("th",name));
+  head.append(tr); table.append(head);
+  const body=node("tbody");
+  for (const row of data.rows) {
+    const line=node("tr");
+    for(const value of row) line.append(node("td",value ?? "—"));
+    body.append(line);
+  }
+  table.append(body);wrap.append(table);ui.content.append(wrap);
+  const toolbar=node("div"), prev=node("button","前の100件"), next=node("button","次の100件");
+  toolbar.className="toolbar";
+  prev.disabled=page===0;
+  next.disabled=(page+1)*data.pageSize>=data.count;
+  prev.onclick=()=>{page--; render();};
+  next.onclick=()=>{page++; render();};
+  toolbar.append(prev,next);ui.content.append(toolbar);
+  const from=page*data.pageSize;
+  ui.status.textContent=data.count ? number.format(data.count)+"件中 "+
+    number.format(from+1)+"～"+number.format(from+data.rows.length)+"件を表示" : "指定期間に観測がありません。";
+}
+function plot(title,detail,binary=false,hist=false,parent=ui.content) {
+  const card=node("article"), caption=node("div"), canvas=node("canvas");
+  card.className="plot"+(binary?" binary":"")+(hist?" hist":"");
+  caption.className="chart-title";
+  const heading=node("strong",title);
+  const label=node("small",detail);
+  heading.title=title;
+  caption.append(heading,label);
+  canvas.setAttribute("aria-label",title);canvas.setAttribute("role","img");
+  card.append(caption,canvas);parent.append(card);
+  return canvas;
+}
+function sized(canvas,paperHeight) {
+  const w=paperHeight ? 760 : canvas.clientWidth;
+  const h=paperHeight || canvas.clientHeight;
+  const dpr=paperHeight ? 2 : devicePixelRatio||1;
+  canvas.width=Math.max(1,Math.floor(w*dpr));canvas.height=Math.max(1,Math.floor(h*dpr));
+  const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+  ctx.font="11px sans-serif";ctx.fillStyle="#496076";ctx.strokeStyle="#dce6ee";
+  return {ctx,w,h};
+}
+function axes(ctx,w,h,low,high,xLabel,yLabel,binary,step,{margin=70,integer=false}={}) {
+  const left=Math.min(margin,Math.floor(w*.46)),right=w-12,top=8,bottom=h-21;
+  ctx.textAlign="right";ctx.textBaseline="middle";
+  const n=binary?1:4;
+  let ticks=Array.from({length:n+1},(_,i)=>low+(high-low)*i/n);
+  if (integer) {
+    const first=Math.ceil(low),last=Math.floor(high);
+    const interval=Math.max(1,Math.ceil(step || (last-first)/6));
+    ticks=Array.from({length:Math.max(0,Math.floor((last-first)/interval)+1)},(_,i)=>first+i*interval);
+    if (ticks.at(-1)!==last && last>first) {
+      if (last-ticks.at(-1)<interval/2) ticks[ticks.length-1]=last;
+      else ticks.push(last);
+    }
+  } else if (step && (high-low)/step<=50) {
+    const first=Math.ceil(low/step),last=Math.floor(high/step);
+    if (first<=last) ticks=Array.from({length:last-first+1},(_,i)=>(first+i)*step);
+  }
+  for(const tick of ticks){
+    const y=bottom-(bottom-top)*(tick-low)/(high-low);
+    ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+    ctx.fillText(yLabel(tick),left-5,y,left-8);
+  }
+  ctx.textBaseline="top";
+  for(let i=0;i<=5;i++){
+    const x=left+(right-left)*i/5;
+    ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+    ctx.textAlign=i===0?"left":i===5?"right":"center";
+    ctx.fillText(xLabel(i/5),x,bottom+4);
+  }
+  return {left,right,top,bottom};
+}
+function redraw(canvas,draw,paperHeight) {
+  paperDrawers.set(canvas,target=>draw(target,paperHeight));
+  draw();
+  const observer=new ResizeObserver(()=>{
+    if (canvas.isConnected) draw();
+    else observer.disconnect();
+  });
+  observer.observe(canvas);
+}
+function niceStep(span) {
+  const magnitude=10**Math.floor(Math.log10(span));
+  return ([1,2,5,10].find(value=>value*magnitude>=span) || 10)*magnitude;
+}
+function storedScale(field,categories=[]) {
+  const settings=axisScales[field.id] || axisScales[field.defaultScale] || {};
+  if (!categories.length) return settings;
+  return {
+    min:Number.isInteger(settings.min) && settings.min>=0 && settings.min<categories.length ? settings.min : null,
+    max:Number.isInteger(settings.max) && settings.max>=0 && settings.max<categories.length ? settings.max : null,
+    step:Number.isInteger(settings.step) && settings.step>0 ? settings.step : null
+  };
+}
+function valueScale(field,low,high,categories) {
+  const settings=field.binary ? {} : storedScale(field,categories);
+  const lower=settings.min ?? low, upper=settings.max ?? high;
+  return lower<upper ? [lower,upper,settings.step] : [low,high,settings.step];
+}
+function scaleControls(canvas,field,low,high,draw,{counts=false,categories=[]}={}) {
+  const caption=canvas.parentNode.querySelector(".chart-title");
+  const controls=node("div");
+  controls.className="scale-settings";
+  const defaults={min:low,max:high,step:null};
+  const settings={...storedScale(field,categories)};
+  const unit=niceStep((high-low)/12);
+  const center=Math.floor(low/unit);
+  const candidates=[0,low,high,...Array.from({length:23},(_,i)=>(center+i-5)*unit)];
+  const steps=[.001,.01,.1,1,2,5,10,20,50,100,500,
+    ...Array.from({length:7},(_,i)=>unit*10**(i-3))];
+  if (counts) {
+    const presets=[100,500,1000,2000,5000,10000,20000,50000,100000,200000,500000,1000000];
+    candidates.push(...presets);
+    steps.push(...presets);
+  }
+  for(const [key,label] of [["min","下限"],["max","上限"],["step","目盛"]]) {
+    const wrapper=node("label",label+" "),select=node("select");
+    select.setAttribute("aria-label",field.label+" "+label);
+    const options=key==="step" ? steps : categories.length ? categories.map((_,index)=>index) : candidates;
+    const values=[...new Set([...options,settings[key]].filter(value=>{
+      if (!Number.isFinite(value)) return false;
+      if (categories.length) return Number.isInteger(value) && (key==="step" ? value>=1 : value>=0 && value<categories.length);
+      return !counts || (Number.isInteger(value) && value>=(key==="min" ? 0 : 1));
+    }))].sort((x,y)=>x-y);
+    select.append(new Option("自動",""));
+    for(const value of values) {
+      const title=categories.length && key!=="step" ? categories[value] : Number(value.toPrecision(8)).toString();
+      select.append(new Option(title,String(value)));
+    }
+    select.value=settings[key] ?? "";
+    select.onchange=()=>{
+      const changed={...settings,[key]:select.value==="" ? null : Number(select.value)};
+      const min=changed.min ?? defaults.min, max=changed.max ?? defaults.max;
+      if (min>=max || (changed.step && (max-min)/changed.step>50)) {
+        select.value=settings[key] ?? "";
+        select.setCustomValidity("Y軸の上限・下限・目盛を確認してください。");
+        select.reportValidity();
+        select.setCustomValidity("");
+        return;
+      }
+      Object.assign(settings,changed);
+      axisScales[field.id]=settings;
+      localStorage.setItem("fs212-web-scales",JSON.stringify(axisScales));
+      draw();
+    };
+    wrapper.append(select);controls.append(wrapper);
+  }
+  caption.append(controls);
+}
+function nearestPoint(points,time) {
+  let left=0,right=points.length;
+  while (left<right) {
+    const mid=(left+right)>>1;
+    if (points[mid][0]<time) left=mid+1;
+    else right=mid;
+  }
+  const previous=points[left-1],next=points[left];
+  return !previous || (next && time-previous[0]>next[0]-time) ? next : previous;
+}
+function drawSeries(series,field,a,b,labelMargin) {
+  const start=a/1000,end=b/1000;
+  const sourceLines=series.lines ?? [{station:applied.station,groups:series.groups,count:series.count}];
+  const lines=sourceLines.map(line=>({
+    ...line,color:sourceLines.length===1 ? field.color : (stationColors[stations.findIndex(item=>item.id===line.station)] || field.color)
+  }));
+  const total=lines.reduce((sum,line)=>sum+line.count,0);
+  const canvas=plot(field.label,lines.length===1 ? number.format(total)+"件" : "",field.binary);
+  const categories=series.categories;
+  if (lines.length>1){
+    const legend=node("div");
+    legend.className="legend";
+    for(const line of lines){
+      const item=node("span"),swatch=node("i");
+      swatch.style.backgroundColor=line.color;
+      item.append(swatch,line.station+" "+number.format(line.count)+"件");legend.append(item);
+    }
+    canvas.before(legend);
+  }
+  let low=Infinity,high=-Infinity;
+  for(const line of lines) for(const [,points] of line.groups) for(const [,value] of points){
+    low=Math.min(low,value);high=Math.max(high,value);
+  }
+  if (!total) {canvas.replaceWith(node("p","指定期間に表示できる観測値がありません。"));return;}
+  const wholeValues=Number.isInteger(low) && Number.isInteger(high);
+  if(field.binary && low>=0 && high<=1){low=0;high=1;}
+  if(categories.length){low-=.35;high+=.35;}
+  else if(low===high){low-=.5;high+=.5;}
+  const readout=categories.length ? node("p") : null;
+  if (readout) {
+    readout.className="status-readout";
+    readout.hidden=true;
+    canvas.after(readout);
+  }
+  const plotted=readout ? lines.map(line=>({...line,points:line.groups.flatMap(([,points])=>points)})) : [];
+  let box, anchor=null, cursor=null;
+  const draw=(target=canvas,paperHeight)=>{
+    const {ctx,w,h}=sized(target,paperHeight);
+    const [lower,upper,step]=valueScale(field,low,high,categories);
+    const integerAxis=categories.length>0 ||
+      ((!step || Number.isInteger(step)) && (wholeValues || Math.floor(upper)-Math.ceil(lower)>=3));
+    const area=axes(ctx,w,h,lower,upper,f=>stamp.format(a+(b-a)*f),
+      value=>categories.length ? categories[value]??"" : axisNumber.format(value),field.binary,step,
+      {margin:labelMargin,integer:integerAxis});
+    if (!paperHeight) box=area;
+    const x=t=>area.left+(t-start)/(end-start)*(area.right-area.left);
+    const y=v=>area.bottom-(v-lower)/(upper-lower)*(area.bottom-area.top);
+    ctx.save();ctx.beginPath();ctx.rect(area.left,area.top,area.right-area.left,area.bottom-area.top);ctx.clip();
+    for(const line of lines){
+      ctx.strokeStyle=ctx.fillStyle=line.color;
+      let previous=null;
+      for(const [continuous,points] of line.groups){
+        if (continuous) {
+          const first=points[0];
+          ctx.beginPath();
+          if (previous && first[0]-previous[0]===10) ctx.moveTo(x(previous[0]),y(previous[1]));
+          else ctx.moveTo(x(first[0]),y(first[1]));
+          for(const [t,v] of points) ctx.lineTo(x(t),y(v));
+          ctx.stroke();
+        }
+        for(const [t,v] of points) ctx.fillRect(x(t)-1,y(v)-1,2,2);
+        previous=continuous?points.at(-1):null;
+      }
+    }
+    if(!paperHeight && anchor!==null && cursor!==null){
+      ctx.fillStyle="#247daa35";ctx.fillRect(Math.min(anchor,cursor),box.top,Math.abs(anchor-cursor),box.bottom-box.top);
+    }
+    ctx.restore();
+  };
+  redraw(canvas,draw,field.binary ? 78 : 155);
+  if (!field.binary) scaleControls(canvas,field,low,high,draw,{categories});
+  canvas.style.touchAction="pan-y";
+  const px=e=>Math.max(box.left,Math.min(box.right,e.clientX-canvas.getBoundingClientRect().left));
+  canvas.onpointerdown=e=>{
+    if(e.button!==0) return;
+    anchor=cursor=px(e);canvas.setPointerCapture(e.pointerId);draw();
+  };
+  canvas.onpointermove=e=>{
+    if(anchor!==null){cursor=px(e);draw();return;}
+    if (!readout) return;
+    const time=start+(px(e)-box.left)/(box.right-box.left)*(end-start);
+    const entries=plotted.flatMap(line=>{
+      const point=nearestPoint(line.points,time);
+      return point ? [line.station+" "+iso(point[0]*1000).replace("T"," ").slice(0,19)+"  "+categories[point[1]]] : [];
+    });
+    readout.textContent=entries.join(" ／ ");
+    readout.hidden=!entries.length;
+  };
+  canvas.onpointerleave=()=>{if(readout) readout.hidden=true;};
+  canvas.onpointercancel=()=>{anchor=cursor=null;draw();};
+  canvas.onpointerup=e=>{
+    if(anchor===null) return;
+    cursor=px(e);
+    if(Math.abs(anchor-cursor)>=8){
+      const point=x=>Math.round(a+(x-box.left)/(box.right-box.left)*(b-a));
+      const from=point(Math.min(anchor,cursor)),to=point(Math.max(anchor,cursor));
+      if(to-from>=1000){zoom=[from,to];render();return;}
+    }
+    anchor=cursor=null;draw();
+  };
+}
+function drawDistribution(data) {
+  const txt=node("p","期間内の最初の有効な距離を基準とし、以後は基準値との差が±30 mm以内なら正常として基準を更新します。異常区間内にST3（人体検知）が1回でもある場合、その区間を受光分布の集計から除外します。");
+  txt.className="explanation";ui.content.append(txt);
+  const distributions=Array.isArray(data) ? data : [data];
+  let cap=1;
+  for(const dist of distributions) cap=Math.max(cap,...dist.normal,...dist.abnormal);
+  const magnitude=10**Math.floor(Math.log10(cap));
+  const high=Math.ceil(cap/magnitude)*magnitude;
+  for(const dist of distributions) {
+    const group=node("section"), heading=node("div");
+    group.className="distribution-station";
+    heading.className="station-heading";
+    const station=dist.station || applied.station;
+    const note=dist.total===0 ? "指定期間に観測がありません" : "ST3除外 "+number.format(dist.excluded)+"件（受光レベル有効値）";
+    heading.append(node("h2",station),node("small",note));
+    group.append(heading);
+    ui.content.append(group);
+    for(const [id,title,color,values] of [["hist_normal","正常群","#14699c",dist.normal],["hist_abnormal","異常群","#c65b22",dist.abnormal]]){
+      const field={id:id+"_"+station,label:station+" "+title,defaultScale:id};
+      const canvas=plot(title,number.format(values.reduce((a,b)=>a+b,0))+"件",false,true,group);
+      canvas.setAttribute("aria-label",field.label);
+      const draw=(target=canvas,paperHeight)=>{
+        const {ctx,w,h}=sized(target,paperHeight);
+        const [lower,upper,step]=valueScale(field,0,high);
+        const box=axes(ctx,w,h,lower,upper,f=>String(Math.round(255*f)),value=>number.format(value),false,step,{integer:true});
+        const x=v=>box.left+v*(box.right-box.left)/255;
+        const y=v=>box.bottom-(v-lower)*(box.bottom-box.top)/(upper-lower);
+        ctx.save();ctx.beginPath();ctx.rect(box.left,box.top,box.right-box.left,box.bottom-box.top);ctx.clip();
+        ctx.beginPath();ctx.moveTo(x(0),box.bottom);
+        values.forEach((value,i)=>ctx.lineTo(x(i),y(value)));
+        ctx.lineTo(x(255),box.bottom);ctx.closePath();ctx.fillStyle=color;ctx.fill();
+        ctx.strokeStyle=color;ctx.beginPath();
+        values.forEach((value,i)=>i===0?ctx.moveTo(x(i),y(value)):ctx.lineTo(x(i),y(value)));ctx.stroke();
+        ctx.restore();
+      };
+      redraw(canvas,draw,220);
+      scaleControls(canvas,field,0,high,draw,{counts:true});
+    }
+  }
+}
+async function printGraphs() {
+  const graphCards=[...ui.content.children].filter(item=>item.matches(".plot,.distribution-station"));
+  if (!graphCards.length || ui.printGraphs.disabled) return;
+  ui.printGraphs.disabled=true;
+  const id=revision;
+  try {
+    const title=screen==="distribution" ? "受光レベル分布" : "時系列グラフ";
+    const range=screen==="series" && zoom ? zoom : dateBounds(applied);
+    const dateText=range.map(t=>iso(t).replace("T"," ").slice(0,19)).join(" ～ ");
+    const heading=node("h1","FS212 観測DB｜"+(applied.compare.length?"観測局比較":applied.station)+"｜"+title);
+    const summary=node("p",dateText+" JST");
+    summary.className="print-summary";
+    ui.printContent.replaceChildren(heading,summary);
+    const explanation=ui.content.querySelector(".explanation");
+    if (explanation) {
+      ui.printContent.append(explanation.cloneNode(true));
+    }
+    const images=[];
+    for (const card of graphCards) {
+      const copy=card.cloneNode(true);
+      const frames=copy.querySelectorAll("canvas");
+      card.querySelectorAll("canvas").forEach((graph,index)=>{
+        const canvas=node("canvas");
+        paperDrawers.get(graph)(canvas);
+        const image=node("img");
+        image.alt=graph.getAttribute("aria-label");
+        image.src=canvas.toDataURL("image/png");
+        frames[index].replaceWith(image);
+        images.push(image.decode());
+      });
+      ui.printContent.append(copy);
+    }
+    await Promise.all(images);
+    document.body.classList.add("printing");
+    window.print();
+  } catch {
+    ui.status.textContent="PDF出力の準備に失敗しました。";
+    document.body.classList.remove("printing");
+    ui.printContent.replaceChildren();
+  } finally {
+    if (revision===id) ui.printGraphs.disabled=false;
+  }
+}
+window.addEventListener("afterprint",()=>{
+  document.body.classList.remove("printing");
+  ui.printContent.replaceChildren();
+});
+ui.printGraphs.onclick=printGraphs;
+function refreshFieldOrder(focus=ui.fieldOrder.value) {
+  const ordered=[...selected];
+  ui.fieldOrder.replaceChildren();
+  for(const [index,id] of ordered.entries()){
+    const field=fields.find(item=>item.id===id);
+    if(field) ui.fieldOrder.append(new Option((index+1)+". "+field.label,id));
+  }
+  if (ordered.includes(focus)) ui.fieldOrder.value=focus;
+  const index=ordered.indexOf(ui.fieldOrder.value);
+  ui.fieldOrder.disabled=index<0;
+  ui.fieldUp.disabled=index<=0;
+  ui.fieldDown.disabled=index<0 || index>=ordered.length-1;
+}
+function moveField(direction) {
+  const id=ui.fieldOrder.value;
+  const ordered=[...selected];
+  const position=ordered.indexOf(id);
+  const destination=position+direction;
+  if (position<0 || destination<0 || destination>=ordered.length) return;
+  [ordered[destination],ordered[position]]=[ordered[position],ordered[destination]];
+  selected=new Set(ordered);
+  refreshFieldOrder(id);
+  markPending();
+}
+function selectElements(checked) {
+  selected = new Set(checked ? [...selected,...fields.map(field=>field.id)] : []);
+  for (const input of ui.elements.querySelectorAll("input")) input.checked=checked;
+  refreshFieldOrder();
+  markPending();
+}
+async function open() {
+  try {
+    const meta=await request("meta");
+    stations=meta.stations; fields=meta.fields;
+    selected=new Set([...selected].filter(id=>fields.some(field=>field.id===id)));
+    if (!selected.size && !Array.isArray(stored)) selected=new Set(fields.slice(0,3).map(field=>field.id));
+    ui.stationCount.textContent=stations.length+"局・10秒観測・JST";
+    for(const station of stations) ui.station.append(new Option(station.id,station.id));
+    for(const field of fields){
+      const label=node("label"), input=node("input");
+      input.type="checkbox";input.checked=selected.has(field.id);
+      label.append(input,field.label);ui.elements.append(label);
+      input.onchange=()=>{
+        if(input.checked) selected.add(field.id); else selected.delete(field.id);
+        refreshFieldOrder();
+        markPending();
+      };
+    }
+    byId("selectAll").onclick=()=>selectElements(true);
+    byId("clearSelection").onclick=()=>selectElements(false);
+    ui.station.onchange=prepareStations;
+    ui.rowOrder.onchange=markPending;
+    ui.fieldOrder.onchange=()=>refreshFieldOrder();
+    ui.fieldUp.onclick=()=>moveField(-1);
+    ui.fieldDown.onclick=()=>moveField(1);
+    ui.updateView.onclick=updateSelection;
+    for(const key of ["first","last"]){
+      ui[key].onchange=commitDates;
+      ui[key].onkeydown=event=>{
+        if (event.key==="Enter") {event.preventDefault();commitDates();}
+      };
+      ui[key+"Calendar"].onchange=()=>{
+        const calendar=ui[key+"Calendar"];
+        if (!calendar.value) return;
+        ui[key].value=calendar.value;
+        commitDates();
+      };
+    }
+    for(const mode of ["rows","series","distribution"]) ui[mode].onclick=()=>{
+      setScreen(mode);
+      render();
+    };
+    ui.resetZoom.onclick=()=>{zoom=null;render();};
+    restoreView();
+  } catch (error) {
+    ui.status.textContent=error.message;
+  }
+}
+open();
+</script>
+</html>
+

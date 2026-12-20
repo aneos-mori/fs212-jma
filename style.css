@@ -1,0 +1,20 @@
+:root{font-family:"Yu Gothic UI",Meiryo,sans-serif;color:#182f42;background:#eef3f6}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+header{display:flex;align-items:center;gap:18px;padding:14px clamp(18px,5vw,54px);color:#fff;background:#153349}
+header strong{font-size:18px;letter-spacing:.05em}
+header span{font-size:14px}
+main{padding:clamp(24px,8vh,76px) 16px}
+section{max-width:460px;margin:auto;padding:28px 30px;background:#fff;border:1px solid #cbd7e0;border-radius:8px}
+h1{font-size:22px;margin:0 0 18px}
+form{display:grid;gap:12px;align-items:start}
+label{display:grid;gap:4px;font-size:14px}
+input,button{font:inherit;border-radius:5px;padding:8px 10px;border:1px solid #8ca1b2}
+input{width:100%;min-height:41px;color:inherit}
+button{min-height:40px;background:#176185;color:#fff;cursor:pointer}
+button.secondary{background:#fff;color:#176185}
+button:disabled{cursor:wait;opacity:.65}
+:focus-visible{outline:2px solid #297eaf;outline-offset:2px}
+#notice{font-size:13px;margin-bottom:0;color:#29435a}
+#notice:empty{display:none}

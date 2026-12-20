@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FS212 観測データ</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./vendor/supabase.js" defer></script>
+<script src="./config.js" defer></script>
+<script src="./auth.js" defer></script>
+</head>
+<body>
+<header><strong>ANEOS</strong><span>FS212 観測データ</span></header>
+<main>
+  <section aria-labelledby="heading">
+    <h1 id="heading">ログイン</h1>
+    <form id="login">
+      <label>メールアドレス <input id="email" type="email" autocomplete="username" required></label>
+      <label>パスワード <input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">ログイン</button>
+      <button type="button" id="recover" class="secondary">パスワードを再設定</button>
+    </form>
+    <form id="setup" hidden>
+      <label>新しいパスワード <input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>新しいパスワード（確認） <input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <button type="submit">パスワードを設定</button>
+    </form>
+    <div id="account" hidden>
+      <p id="identity"></p>
+      <p><a href="./observations.html">観測データを開く</a></p>
+      <button type="button" id="logout" class="secondary">ログアウト</button>
+    </div>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </section>
+</main>
+</body>
+</html>
