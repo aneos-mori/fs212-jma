@@ -14,7 +14,8 @@ header{background:#153349;color:#fff;display:flex;align-items:center;gap:16px}h1
 .controls{background:#fff;padding:10px 12px;border:1px solid #d1dee7;border-radius:7px}
 label{font-size:13px}button,input,select{font:inherit;border:1px solid #9db0bf;background:#fff;border-radius:4px;padding:5px 8px;color:inherit}
 button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button[aria-pressed="true"]{background:#176185;color:white}
-#updateView{font-weight:600;background:#176185;color:#fff}
+#updateView,.apply-selection{font-weight:600;background:#176185;color:#fff}
+.selection-footer{display:flex;justify-content:flex-end;padding-top:9px}
 #appliedLabel,#filterNotice{font-size:13px}
 #filterNotice{color:#754707}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #297eaf;outline-offset:2px}
@@ -87,6 +88,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
 <details id="comparison" hidden>
   <summary id="comparisonSummary">比較する観測局</summary>
   <div id="comparisonStations"></div>
+  <div class="selection-footer"><button class="apply-selection" id="applyStations" type="button" disabled>選択を反映</button></div>
 </details>
 <details id="choices">
   <summary>測定要素を選択</summary>
@@ -98,6 +100,7 @@ td,th{padding:5px 8px;border-bottom:1px solid #e1e8ee;text-align:left}th{backgro
     <button id="fieldDown" type="button">下へ</button>
   </div>
   <div id="elements"></div>
+  <div class="selection-footer"><button class="apply-selection" id="applyElements" type="button" disabled>選択を反映</button></div>
 </details>
 <div class="toolbar" id="zoom" hidden><button id="resetZoom">指定した期間に戻す</button><span id="zoomLabel"></span></div>
 <div class="toolbar">
@@ -113,7 +116,7 @@ const byId = id => document.getElementById(id);
 const ui = Object.fromEntries(["station","first","last","rows","series","distribution","elements",
   "choices","zoom","zoomLabel","resetZoom","status","content","stationCount","printGraphs","printContent","comparison","comparisonSummary","comparisonStations",
   "firstCalendar","lastCalendar","updateView","appliedLabel","filterNotice","rowOrderLabel","rowOrder",
-  "fieldOrder","fieldUp","fieldDown"].map(id => [id,byId(id)]));
+  "fieldOrder","fieldUp","fieldDown","applyStations","applyElements"].map(id => [id,byId(id)]));
 const number = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:2});
 const axisNumber = new Intl.NumberFormat("ja-JP",{maximumFractionDigits:8});
 const stamp = new Intl.DateTimeFormat("ja-JP",{timeZone:"UTC",month:"numeric",day:"numeric",
@@ -187,7 +190,8 @@ function selectionSnapshot() {
 function markPending() {
   if (!applied) return;
   const dirty=JSON.stringify(selectionSnapshot())!==JSON.stringify(applied);
-  ui.filterNotice.textContent=dirty ? "変更を反映するには「更新」を押してください。" : "";
+  ui.applyStations.disabled=ui.applyElements.disabled=!dirty;
+  ui.filterNotice.textContent=dirty ? "未反映の変更があります。" : "";
 }
 function commitDates() {
   try {
@@ -710,7 +714,7 @@ async function open() {
     ui.fieldOrder.onchange=()=>refreshFieldOrder();
     ui.fieldUp.onclick=()=>moveField(-1);
     ui.fieldDown.onclick=()=>moveField(1);
-    ui.updateView.onclick=updateSelection;
+    ui.updateView.onclick=ui.applyStations.onclick=ui.applyElements.onclick=updateSelection;
     for(const key of ["first","last"]){
       ui[key].onchange=commitDates;
       ui[key].onkeydown=event=>{
